@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: tiktok-liked-player
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_PASSWORD
+        sync: false
+      - key: MAX_LIKES
+        value: "1000"
+      # Optional: automatische Verbindung nach jedem Neustart (Cookies als Env-Var).
+      # Auf dem Free-Plan ist die Festplatte flüchtig, daher geht die Verbindung
+      # bei Spin-down/Deploy sonst verloren.
+      # - key: TIKTOK_USERNAME
+      #   sync: false
+      # - key: TIKTOK_COOKIES
+      #   sync: false
