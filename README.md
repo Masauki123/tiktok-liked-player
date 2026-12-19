@@ -2,6 +2,9 @@
 
 Ein persönlicher Web-Player für deine gelikten TikTok-Videos: Du verbindest deinen TikTok-Account per Browser-Cookies, der Server holt deine Liked-Liste und wandelt die Videos beim Abspielen automatisch in MP3-Audio um. Das Frontend läuft responsiv im Browser – auf dem PC und auf dem Handy (als installierbare PWA).
 
+- **GitHub-Repo:** <https://github.com/Masauki123/tiktok-liked-player>
+- **Ein-Klick-Deploy auf Render:** <https://render.com/deploy?repo=https://github.com/Masauki123/tiktok-liked-player>
+
 > **Nur für den persönlichen Gebrauch.** TikTok bietet für eigene Likes keine offizielle API an. Das Projekt nutzt die Web-Session deines Browsers über eine inoffizielle API. Cookies sind wie ein Passwort für deinen Account – niemals teilen oder ins Repository committen.
 
 ## Features
