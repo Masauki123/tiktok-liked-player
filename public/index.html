@@ -47,18 +47,18 @@
     <div class="steps">
       <article class="step">
         <span class="step-num">1</span>
-        <h3>Bei TikTok einloggen</h3>
-        <p>Öffne <a href="https://www.tiktok.com/" target="_blank" rel="noopener">tiktok.com</a> in deinem Browser und melde dich mit deinem Account an.</p>
+        <h3>QR-Code scannen</h3>
+        <p>Unten auf <strong>QR-Code anzeigen</strong> tippen und den Code mit der <a href="https://www.tiktok.com/" target="_blank" rel="noopener">TikTok-App</a> scannen – auf dem Handy genauso wie am PC.</p>
       </article>
       <article class="step">
         <span class="step-num">2</span>
-        <h3>Cookies exportieren</h3>
-        <p>Installiere eine Cookie-Export-Erweiterung wie <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">„Get cookies.txt LOCALLY“</a>, öffne tiktok.com und exportiere die Cookies als <code>cookies.txt</code>.</p>
+        <h3>Login bestätigen</h3>
+        <p>Den Login in der TikTok-App bestätigen. Dein Account ist danach automatisch mit dem Player verbunden – ganz ohne Cookies-Export.</p>
       </article>
       <article class="step">
         <span class="step-num">3</span>
-        <h3>Verbinden &amp; hören</h3>
-        <p>Username und Cookies unten einfügen. Wir laden deine Likes und erzeugen die MP3s erst beim Abspielen – so bleibt der Speicher schlank.</p>
+        <h3>Likes als MP3 hören</h3>
+        <p>Wir laden deine gelikten Videos und wandeln die Sounds beim Abspielen automatisch in MP3 um. Mit Loop, Repeat, Shuffle und Media-Session fürs Handy.</p>
       </article>
     </div>
 
@@ -67,9 +67,31 @@
         <div class="oauth-block">
           <div class="oauth-title-row">
             <h2>Account verbinden</h2>
-            <span class="oauth-pill">Offizieller TikTok-Login</span>
+            <span class="oauth-pill">QR-Login</span>
           </div>
-          <p class="oauth-desc">Ein Klick: Du wirst offiziell zu TikTok weitergeleitet, bestätigst dort den Login und kommst verbunden zurück. Für deine Liked-Liste brauchst du danach zusätzlich die Cookies – TikTok gibt gelikte Videos nicht über die offizielle API frei.</p>
+          <p class="oauth-desc">Kein Cookies-Export nötig: QR-Code mit der TikTok-App scannen, Login in der App bestätigen – dein Account wird verbunden und deine Likes werden automatisch als MP3 geladen.</p>
+
+          <div id="qrLoginBlock" class="qr-login">
+            <button id="qrLoginBtn" class="btn btn-primary btn-block" type="button">
+              <span class="btn-label">QR-Code anzeigen &amp; mit TikTok verbinden</span>
+            </button>
+            <div id="qrLoginPanel" class="qr-panel" hidden>
+              <div class="qr-frame">
+                <img id="qrLoginImg" alt="TikTok-Login-QR-Code" width="220" height="220">
+              </div>
+              <p id="qrLoginMessage" class="qr-message" role="status"></p>
+              <ol class="qr-steps">
+                <li>Öffne die <strong>TikTok-App</strong> auf deinem Handy.</li>
+                <li>Tippe oben auf das <strong>Menü/Profil</strong> und öffne den <strong>QR-Scanner</strong> (bzw. die Kamera).</li>
+                <li>Scanne den Code und bestätige den Login in der App.</li>
+              </ol>
+              <button id="qrLoginCancelBtn" class="btn btn-ghost" type="button">Abbrechen</button>
+            </div>
+            <p id="qrLoginError" class="form-error" role="alert" hidden></p>
+          </div>
+
+          <div class="divider"><span>offizieller TikTok-Login (optional)</span></div>
+          <p class="oauth-desc">Ein Klick leitet dich offiziell zu TikTok weiter und verknüpft dein Profil. Für die Liked-Liste sorgt weiterhin der QR-Login oben oder deine Cookies.</p>
           <div id="oauthConnected" class="oauth-connected" hidden>
             <img id="oauthAvatar" alt="" referrerpolicy="no-referrer" hidden>
             <div class="oauth-connected-meta">
@@ -115,6 +137,7 @@
 
       <aside class="help-card">
         <h3>Wie bekomme ich die Cookies?</h3>
+        <p class="muted small">Normalerweise brauchst du das nicht – nutze einfach den QR-Login oben. Cookies sind nur der Fallback, falls der QR-Login auf deinem Server blockiert wird.</p>
         <ol>
           <li>Auf <strong>tiktok.com</strong> einloggen.</li>
           <li>Die Erweiterung öffnen und die Cookies für tiktok.com als <code>cookies.txt</code> exportieren.</li>

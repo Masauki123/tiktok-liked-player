@@ -21,6 +21,13 @@
     localLoginBlock: $('localLoginBlock'),
     localLoginBtn: $('localLoginBtn'),
     localLoginStatus: $('localLoginStatus'),
+    qrLoginBlock: $('qrLoginBlock'),
+    qrLoginBtn: $('qrLoginBtn'),
+    qrLoginPanel: $('qrLoginPanel'),
+    qrLoginImg: $('qrLoginImg'),
+    qrLoginMessage: $('qrLoginMessage'),
+    qrLoginCancelBtn: $('qrLoginCancelBtn'),
+    qrLoginError: $('qrLoginError'),
     toolWarning: $('toolWarning'),
     userChip: $('userChip'),
     syncBtn: $('syncBtn'),
@@ -102,6 +109,8 @@
   let prefetchTimer = null;
   let bootPollTimer = null;
   let localLoginPollTimer = null;
+  let qrPollTimer = null;
+  let qrLastVersion = -1;
   let searchTimer = null;
   let toastTimer = null;
 
@@ -433,6 +442,92 @@
     }
   }
 
+  // ---------- QR-Login ----------
+
+  function qrLoginActive(info) {
+    return ['starting', 'qr', 'connecting'].includes(info?.state);
+  }
+
+  function stopQrLoginPoll() {
+    if (qrPollTimer) {
+      clearTimeout(qrPollTimer);
+      qrPollTimer = null;
+    }
+  }
+
+  function setQrButtonLabel(text) {
+    const label = el.qrLoginBtn.querySelector('.btn-label');
+    if (label) label.textContent = text;
+  }
+
+  function renderQrLogin(info) {
+    const data = info || {};
+    const available = data.available !== false;
+    el.qrLoginBlock.hidden = !available;
+    if (!available) {
+      stopQrLoginPoll();
+      return;
+    }
+
+    const active = qrLoginActive(data);
+    el.qrLoginBtn.disabled = active;
+    setQrButtonLabel(active ? 'QR-Login läuft …' : 'QR-Code anzeigen & mit TikTok verbinden');
+
+    if (active) {
+      el.qrLoginPanel.hidden = false;
+      el.qrLoginError.hidden = true;
+      el.qrLoginMessage.textContent = data.message || 'QR-Code wird geladen …';
+      if (data.state === 'qr' && data.qrVersion) {
+        el.qrLoginPanel.classList.add('ready');
+        if (data.qrVersion !== qrLastVersion) {
+          qrLastVersion = data.qrVersion;
+          el.qrLoginImg.src = `/api/login/qr/image?v=${encodeURIComponent(data.qrVersion)}`;
+        }
+      } else {
+        el.qrLoginPanel.classList.remove('ready');
+      }
+    } else {
+      el.qrLoginPanel.hidden = true;
+      el.qrLoginPanel.classList.remove('ready');
+      el.qrLoginImg.removeAttribute('src');
+      qrLastVersion = -1;
+      if (data.state === 'error') {
+        el.qrLoginError.hidden = false;
+        el.qrLoginError.textContent = data.message || 'QR-Login fehlgeschlagen.';
+      } else {
+        el.qrLoginError.hidden = true;
+      }
+    }
+  }
+
+  function scheduleQrLoginPoll(delayMs = 1500) {
+    if (qrPollTimer) return;
+    qrPollTimer = setTimeout(() => {
+      qrPollTimer = null;
+      void pollQrLogin();
+    }, delayMs);
+  }
+
+  async function pollQrLogin() {
+    let info;
+    try {
+      info = await api('/api/login/qr/status');
+    } catch (err) {
+      if (err instanceof AuthRequiredError) return;
+      showToast(err.message || 'QR-Login-Status nicht erreichbar.', 5000);
+      el.qrLoginBtn.disabled = false;
+      setQrButtonLabel('QR-Code anzeigen & mit TikTok verbinden');
+      return;
+    }
+    renderQrLogin(info);
+    if (qrLoginActive(info)) {
+      scheduleQrLoginPoll();
+    } else if (info.state === 'done') {
+      showToast(info.message || 'Mit TikTok verbunden.', 6000);
+      await boot();
+    }
+  }
+
   // ---------- Boot / status ----------
 
   async function boot() {
@@ -452,6 +547,9 @@
     const loginInfo = { ...(status.login || {}), available: Boolean(status.loginWindowAvailable) };
     renderLocalLogin(loginInfo);
     if (localLoginActive(loginInfo)) scheduleLocalLoginPoll(1200);
+    const qrInfo = { ...(status.qrLogin || {}), available: status.qrLogin ? status.qrLogin.available !== false : true };
+    renderQrLogin(qrInfo);
+    if (qrLoginActive(qrInfo)) scheduleQrLoginPoll(1000);
 
     if (status.connected) {
       el.connectBtn.dataset.auto = '0';
@@ -572,6 +670,45 @@
       if (!(err instanceof AuthRequiredError)) showToast(err.message || 'Abmelden fehlgeschlagen.', 6000);
     } finally {
       el.disconnectBtn.disabled = false;
+    }
+  });
+
+  el.qrLoginBtn.addEventListener('click', async () => {
+    if (el.qrLoginBtn.disabled) return;
+    el.qrLoginBtn.disabled = true;
+    setQrButtonLabel('QR-Code wird geladen …');
+    el.qrLoginError.hidden = true;
+    stopQrLoginPoll();
+    try {
+      const info = await api('/api/login/qr/start', { method: 'POST' });
+      renderQrLogin(info);
+      if (qrLoginActive(info)) {
+        scheduleQrLoginPoll(700);
+      } else if (info.state === 'error') {
+        el.qrLoginError.hidden = false;
+        el.qrLoginError.textContent = info.message || 'QR-Login fehlgeschlagen.';
+      }
+    } catch (err) {
+      el.qrLoginBtn.disabled = false;
+      setQrButtonLabel('QR-Code anzeigen & mit TikTok verbinden');
+      if (err instanceof AuthRequiredError) return;
+      el.qrLoginError.hidden = false;
+      el.qrLoginError.textContent = err.message || 'QR-Login konnte nicht gestartet werden.';
+    }
+  });
+
+  el.qrLoginCancelBtn.addEventListener('click', async () => {
+    if (el.qrLoginCancelBtn.disabled) return;
+    el.qrLoginCancelBtn.disabled = true;
+    try {
+      const info = await api('/api/login/qr/cancel', { method: 'POST' });
+      stopQrLoginPoll();
+      renderQrLogin(info);
+      if (qrLoginActive(info)) scheduleQrLoginPoll(1000);
+    } catch (err) {
+      if (!(err instanceof AuthRequiredError)) showToast(err.message || 'Abbrechen fehlgeschlagen.', 5000);
+    } finally {
+      el.qrLoginCancelBtn.disabled = false;
     }
   });
 

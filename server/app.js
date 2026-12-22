@@ -10,6 +10,7 @@ const audio = require('./audio');
 const tiktok = require('./tiktok');
 const oauth = require('./oauth');
 const login = require('./login');
+const qr = require('./qr');
 
 const AUTH_COOKIE = 'ttplayer_auth';
 const OAUTH_STATE_COOKIE = 'ttplayer_oauth_state';
@@ -202,6 +203,7 @@ function createApp() {
       oauth: oauth.getStatus(req, state.oauth),
       loginWindowAvailable: login.isAvailable(req),
       login: login.getStatus(req),
+      qrLogin: qr.getStatus(),
     });
   });
 
@@ -214,11 +216,34 @@ function createApp() {
   }));
 
   app.post('/api/login/browser', (req, res) => {
+    if (qr.isActive()) {
+      throw new service.AppError(409, 'Es läuft bereits ein QR-Login. Bitte schließe ihn zuerst ab.');
+    }
     res.json(login.openLoginWindow(req));
   });
 
   app.get('/api/login/browser/status', (req, res) => {
     res.json(login.getStatus(req));
+  });
+
+  app.post('/api/login/qr/start', (req, res) => {
+    res.json(qr.start());
+  });
+
+  app.get('/api/login/qr/status', (req, res) => {
+    res.json(qr.getStatus());
+  });
+
+  app.get('/api/login/qr/image', (req, res) => {
+    const image = qr.getImage();
+    if (!image) throw new service.AppError(404, 'Kein QR-Code aktiv.');
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    res.send(image);
+  });
+
+  app.post('/api/login/qr/cancel', (req, res) => {
+    res.json(qr.cancel());
   });
 
   app.post('/api/sync', asyncRoute(async (req, res) => {
@@ -228,6 +253,7 @@ function createApp() {
 
   app.post('/api/disconnect', (req, res) => {
     login.resetJob();
+    qr.resetJob();
     res.json(service.resetConnection());
   });
 

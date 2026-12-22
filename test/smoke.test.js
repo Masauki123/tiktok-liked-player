@@ -20,6 +20,7 @@ const tiktok = require('../server/tiktok');
 const browser = require('../server/browser');
 const audio = require('../server/audio');
 const service = require('../server/service');
+const qr = require('../server/qr');
 const { createApp } = require('../server/app');
 
 test.after(() => {
@@ -188,6 +189,17 @@ test('service: fetchLikedTracks nutzt HTTP und fällt auf Browser zurück', asyn
   }
 });
 
+test('qr: Helfer für Session-Cookie und PNG-Dekodierung', () => {
+  assert.equal(qr.__internal.hasSessionCookie([{ name: 'sessionid', value: 'x' }]), true);
+  assert.equal(qr.__internal.hasSessionCookie([{ name: 'sessionid_ss', value: 'x' }]), true);
+  assert.equal(qr.__internal.hasSessionCookie([{ name: 'foo', value: 'x' }]), false);
+  assert.equal(qr.__internal.hasSessionCookie([]), false);
+
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const buffer = qr.__internal.dataUrlToBuffer(`data:image/png;base64,${png.toString('base64')}`);
+  assert.deepEqual([...buffer], [0x89, 0x50, 0x4e, 0x47]);
+});
+
 test('API smoke: Status, Validierung, 404 und statische Auslieferung', async (t) => {
   const app = createApp();
   const server = await new Promise((resolve) => {
@@ -255,6 +267,34 @@ test('API: lokaler Browser-Login wird auf Render/Headless abgelehnt', async (t) 
   } finally {
     if (previousRender === undefined) delete process.env.RENDER;
     else process.env.RENDER = previousRender;
+  }
+});
+
+test('API: QR-Login-Status und Deaktivierung per QR_LOGIN=off', async (t) => {
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const previous = process.env.QR_LOGIN;
+  process.env.QR_LOGIN = 'off';
+  try {
+    const status = await (await fetch(`${base}/api/status`)).json();
+    assert.equal(status.qrLogin.available, false);
+    assert.equal(status.qrLogin.state, 'idle');
+
+    const start = await fetch(`${base}/api/login/qr/start`, { method: 'POST' });
+    assert.equal(start.status, 501);
+    const data = await start.json();
+    assert.match(data.error, /deaktiviert/i);
+
+    const image = await fetch(`${base}/api/login/qr/image`);
+    assert.equal(image.status, 404);
+  } finally {
+    if (previous === undefined) delete process.env.QR_LOGIN;
+    else process.env.QR_LOGIN = previous;
   }
 });
 

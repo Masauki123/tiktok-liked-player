@@ -99,6 +99,20 @@ async function clickConsent(page) {
   }
 }
 
+function collectTiktokCookies(allCookies) {
+  return (allCookies || [])
+    .filter((cookie) => /(^|\.)tiktok\.com$/i.test(cookie.domain))
+    .map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      path: cookie.path,
+      secure: cookie.secure,
+      httpOnly: cookie.httpOnly,
+      expires: Number(cookie.expires) > 0 ? Number(cookie.expires) : 0,
+    }));
+}
+
 async function detectUsername(page) {
   const fromLinks = async () => {
     try {
@@ -201,18 +215,7 @@ async function runLoginJob() {
     await delay(2000);
 
     const username = await detectUsername(page);
-    const allCookies = await context.cookies();
-    const tiktokCookies = allCookies
-      .filter((cookie) => /(^|\.)tiktok\.com$/i.test(cookie.domain))
-      .map((cookie) => ({
-        name: cookie.name,
-        value: cookie.value,
-        domain: cookie.domain,
-        path: cookie.path,
-        secure: cookie.secure,
-        httpOnly: cookie.httpOnly,
-        expires: Number(cookie.expires) > 0 ? Number(cookie.expires) : 0,
-      }));
+    const tiktokCookies = collectTiktokCookies(await context.cookies());
 
     if (!username) {
       throw new Error('Login erfolgreich, aber der Username konnte nicht automatisch erkannt werden. Schließe das Fenster und füge die Cookies stattdessen manuell ein.');
@@ -262,5 +265,7 @@ module.exports = {
   getStatus,
   openLoginWindow,
   resetJob,
-  __internal: { detectUsername, clickConsent },
+  detectUsername,
+  collectTiktokCookies,
+  __internal: { detectUsername, clickConsent, collectTiktokCookies },
 };
