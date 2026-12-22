@@ -58,6 +58,10 @@ module.exports = {
   APP_PASSWORD: process.env.APP_PASSWORD || '',
   AUTO_USERNAME: process.env.TIKTOK_USERNAME || '',
   AUTO_COOKIES: process.env.TIKTOK_COOKIES || '',
+  TIKTOK_CLIENT_KEY: process.env.TIKTOK_CLIENT_KEY || '',
+  TIKTOK_CLIENT_SECRET: process.env.TIKTOK_CLIENT_SECRET || '',
+  TIKTOK_REDIRECT_URI: process.env.TIKTOK_REDIRECT_URI || '',
+  TIKTOK_SCOPES: (process.env.TIKTOK_SCOPES || 'user.info.basic').replace(/\s+/g, ''),
   YTDLP_BIN: resolveBinary(process.env.YTDLP_PATH || 'yt-dlp'),
   FFMPEG_BIN: resolveBinary(process.env.FFMPEG_PATH || 'ffmpeg'),
 };

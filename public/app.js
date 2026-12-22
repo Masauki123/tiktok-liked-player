@@ -11,6 +11,13 @@
     cookiesInput: $('cookiesInput'),
     connectError: $('connectError'),
     connectBtn: $('connectBtn'),
+    oauthLoginBtn: $('oauthLoginBtn'),
+    oauthConnected: $('oauthConnected'),
+    oauthAvatar: $('oauthAvatar'),
+    oauthName: $('oauthName'),
+    oauthSub: $('oauthSub'),
+    oauthDisconnectBtn: $('oauthDisconnectBtn'),
+    oauthSetupHint: $('oauthSetupHint'),
     toolWarning: $('toolWarning'),
     userChip: $('userChip'),
     syncBtn: $('syncBtn'),
@@ -66,7 +73,27 @@
     username: '',
     lastSync: null,
     suppressAudioError: false,
+    oauthConfigured: false,
   };
+
+  const oauthResult = (() => {
+    const params = new URLSearchParams(window.location.search);
+    const type = params.get('oauth');
+    if (!type) return null;
+    const message = params.get('message') || '';
+    params.delete('oauth');
+    params.delete('message');
+    const query = params.toString();
+    const cleanUrl = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+    try {
+      window.history.replaceState({}, '', cleanUrl);
+    } catch (_) {
+      // ignore
+    }
+    return { type, message };
+  })();
+
+  let oauthNoticeShown = false;
 
   let playToken = 0;
   let prefetchTimer = null;
@@ -262,6 +289,76 @@
     updateDocumentTitle();
   }
 
+  // ---------- OAuth (offizieller TikTok-Login) ----------
+
+  function applyOAuthStatus(oauth, connectedViaCookies) {
+    const info = oauth || {};
+    state.oauthConfigured = Boolean(info.configured);
+
+    if (info.connected) {
+      el.oauthConnected.hidden = false;
+      el.oauthLoginBtn.hidden = true;
+      el.oauthName.textContent = info.displayName || (info.username ? `@${info.username}` : 'TikTok-Account');
+      const subParts = [];
+      if (info.username && info.displayName) subParts.push(`@${info.username}`);
+      subParts.push('Offiziell über TikTok angemeldet');
+      el.oauthSub.textContent = subParts.join(' · ');
+      if (info.avatarUrl) {
+        el.oauthAvatar.onerror = () => { el.oauthAvatar.hidden = true; };
+        el.oauthAvatar.onload = () => { el.oauthAvatar.hidden = false; };
+        el.oauthAvatar.src = info.avatarUrl;
+      } else {
+        el.oauthAvatar.hidden = true;
+        el.oauthAvatar.removeAttribute('src');
+      }
+      if (info.username && !connectedViaCookies && !el.usernameInput.value) {
+        el.usernameInput.value = info.username;
+      }
+    } else {
+      el.oauthConnected.hidden = true;
+      el.oauthLoginBtn.hidden = false;
+      el.oauthAvatar.hidden = true;
+      el.oauthAvatar.removeAttribute('src');
+    }
+
+    if (info.configured) {
+      el.oauthLoginBtn.classList.remove('is-unconfigured');
+      el.oauthLoginBtn.removeAttribute('aria-disabled');
+      el.oauthLoginBtn.title = 'Weiterleitung zu TikTok (Login Kit)';
+      el.oauthSetupHint.hidden = true;
+    } else {
+      el.oauthLoginBtn.classList.add('is-unconfigured');
+      el.oauthLoginBtn.setAttribute('aria-disabled', 'true');
+      el.oauthLoginBtn.title = 'Noch nicht konfiguriert';
+      const missing = Array.isArray(info.missing) && info.missing.length
+        ? info.missing
+        : ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'];
+      const redirectUri = info.redirectUri || `${window.location.origin}/api/oauth/tiktok/callback`;
+      el.oauthSetupHint.innerHTML = `Noch nicht eingerichtet: Setze auf dem Server <code>${missing.map(escapeHtml).join('</code> und <code>')}</code> (TikTok Developer App → Login Kit). Als Redirect-URI eintragen: <code>${escapeHtml(redirectUri)}</code> – danach ist der Button aktiv.`;
+      el.oauthSetupHint.hidden = false;
+    }
+  }
+
+  function maybeShowOAuthNotice(status) {
+    if (!oauthResult || oauthNoticeShown) return;
+    oauthNoticeShown = true;
+    if (oauthResult.type === 'success') {
+      const oauth = status.oauth || {};
+      const name = oauth.displayName || (oauth.username ? `@${oauth.username}` : '');
+      if (status.connected) {
+        showToast(name ? `Mit TikTok verbunden als ${name}.` : 'Mit TikTok verbunden.', 4500);
+      } else {
+        showToast(`${name ? `Offiziell als ${name} angemeldet.` : 'Offiziell mit TikTok angemeldet.'} Für deine Likes füge jetzt noch die Cookies unten ein.`, 7500);
+      }
+      return;
+    }
+    if (oauthResult.type === 'error') {
+      const message = oauthResult.message || 'Unbekannter Fehler';
+      showToast(`TikTok-Login fehlgeschlagen: ${message}`, 8000);
+      if (!el.connectView.hidden) showConnectError(`TikTok-Login fehlgeschlagen: ${message}`);
+    }
+  }
+
   // ---------- Boot / status ----------
 
   async function boot() {
@@ -277,6 +374,7 @@
 
     state.username = status.username || state.username || '';
     applyToolStatus(status.tools);
+    applyOAuthStatus(status.oauth || {}, Boolean(status.connected));
 
     if (status.connected) {
       el.connectBtn.dataset.auto = '0';
@@ -288,18 +386,18 @@
         showToast(err.message || 'Tracks konnten nicht geladen werden.', 6000);
       }
       showPlayerView();
-      return;
+    } else {
+      showConnectView();
+      if (status.autoConnecting) {
+        el.connectBtn.dataset.auto = '1';
+        setConnectLoading(true, 'Automatische Verbindung läuft …');
+        bootPollTimer = setTimeout(() => { void boot(); }, 2500);
+      } else if (el.connectBtn.dataset.auto === '1') {
+        el.connectBtn.dataset.auto = '0';
+        setConnectLoading(false);
+      }
     }
-
-    showConnectView();
-    if (status.autoConnecting) {
-      el.connectBtn.dataset.auto = '1';
-      setConnectLoading(true, 'Automatische Verbindung läuft …');
-      bootPollTimer = setTimeout(() => { void boot(); }, 2500);
-    } else if (el.connectBtn.dataset.auto === '1') {
-      el.connectBtn.dataset.auto = '0';
-      setConnectLoading(false);
-    }
+    maybeShowOAuthNotice(status);
   }
 
   async function loadTracks() {
@@ -397,6 +495,26 @@
       if (!(err instanceof AuthRequiredError)) showToast(err.message || 'Abmelden fehlgeschlagen.', 6000);
     } finally {
       el.disconnectBtn.disabled = false;
+    }
+  });
+
+  el.oauthLoginBtn.addEventListener('click', (event) => {
+    if (state.oauthConfigured) return;
+    event.preventDefault();
+    showToast('Offizieller TikTok-Login ist noch nicht konfiguriert: Setze TIKTOK_CLIENT_KEY und TIKTOK_CLIENT_SECRET auf dem Server.', 7000);
+  });
+
+  el.oauthDisconnectBtn.addEventListener('click', async () => {
+    if (el.oauthDisconnectBtn.disabled) return;
+    el.oauthDisconnectBtn.disabled = true;
+    try {
+      await api('/api/oauth/tiktok/disconnect', { method: 'POST' });
+      showToast('TikTok-Login getrennt.');
+      await boot();
+    } catch (err) {
+      if (!(err instanceof AuthRequiredError)) showToast(err.message || 'Trennen fehlgeschlagen.', 6000);
+    } finally {
+      el.oauthDisconnectBtn.disabled = false;
     }
   });
 

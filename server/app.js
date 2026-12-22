@@ -8,8 +8,11 @@ const store = require('./store');
 const service = require('./service');
 const audio = require('./audio');
 const tiktok = require('./tiktok');
+const oauth = require('./oauth');
 
 const AUTH_COOKIE = 'ttplayer_auth';
+const OAUTH_STATE_COOKIE = 'ttplayer_oauth_state';
+const OAUTH_STATE_PATH = '/api/oauth/tiktok';
 
 function createApp() {
   const app = express();
@@ -61,8 +64,24 @@ function createApp() {
     res.json({ ok: true });
   });
 
+  const asyncRoute = (handler) => (req, res, next) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+  };
+
+  function oauthResultUrl(params) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value == null || value === '') continue;
+      query.set(key, String(value).slice(0, 300));
+    }
+    return `/?${query.toString()}`;
+  }
+
   app.use('/api', (req, res, next) => {
-    if (req.method === 'POST' && req.path === '/auth') return next();
+    const isAuthRoute = req.method === 'POST' && req.path === '/auth';
+    const isOAuthBrowserRoute = req.method === 'GET'
+      && (req.path === '/oauth/tiktok/start' || req.path === '/oauth/tiktok/callback');
+    if (isAuthRoute || isOAuthBrowserRoute) return next();
     if (isAuthorized(req)) return next();
     return res.status(401).json({ error: 'auth_required', passwordRequired: true });
   });
@@ -81,6 +100,66 @@ function createApp() {
       path: '/',
     });
     return res.json({ ok: true });
+  });
+
+  app.get('/api/oauth/tiktok/start', (req, res) => {
+    if (!oauth.isConfigured()) {
+      return res.redirect(302, oauthResultUrl({
+        oauth: 'error',
+        message: 'Offizieller TikTok-Login ist nicht konfiguriert. Bitte TIKTOK_CLIENT_KEY und TIKTOK_CLIENT_SECRET setzen.',
+      }));
+    }
+    const state = crypto.randomBytes(24).toString('hex');
+    res.cookie(OAUTH_STATE_COOKIE, state, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: Boolean(req.secure),
+      maxAge: 10 * 60 * 1000,
+      path: OAUTH_STATE_PATH,
+    });
+    return res.redirect(302, oauth.buildAuthorizeUrl({
+      redirectUri: oauth.getRedirectUri(req),
+      state,
+    }));
+  });
+
+  app.get('/api/oauth/tiktok/callback', asyncRoute(async (req, res) => {
+    const stateFromCookie = readCookie(req, OAUTH_STATE_COOKIE);
+    res.clearCookie(OAUTH_STATE_COOKIE, { path: OAUTH_STATE_PATH });
+
+    const errorParam = req.query.error_description || req.query.error;
+    if (errorParam) {
+      return res.redirect(302, oauthResultUrl({ oauth: 'error', message: String(errorParam) }));
+    }
+    if (!oauth.isConfigured()) {
+      return res.redirect(302, oauthResultUrl({ oauth: 'error', message: 'Offizieller TikTok-Login ist nicht konfiguriert.' }));
+    }
+
+    const stateFromQuery = String(req.query.state || '');
+    if (!stateFromQuery || !stateFromCookie || !safeEqual(stateFromQuery, stateFromCookie)) {
+      return res.redirect(302, oauthResultUrl({ oauth: 'error', message: 'Login-State ungültig oder abgelaufen. Bitte erneut versuchen.' }));
+    }
+
+    const code = String(req.query.code || '');
+    if (!code) {
+      return res.redirect(302, oauthResultUrl({ oauth: 'error', message: 'TikTok hat keinen Autorisierungscode geliefert.' }));
+    }
+
+    try {
+      const oauthData = await oauth.connectWithCode({ code, redirectUri: oauth.getRedirectUri(req) });
+      const current = store.loadState();
+      store.saveState({ ...current, oauth: oauthData });
+      return res.redirect(302, oauthResultUrl({ oauth: 'success' }));
+    } catch (err) {
+      console.warn('[oauth] Login fehlgeschlagen:', err.message);
+      return res.redirect(302, oauthResultUrl({ oauth: 'error', message: err.message || 'TikTok-Login fehlgeschlagen.' }));
+    }
+  }));
+
+  app.post('/api/oauth/tiktok/disconnect', (req, res) => {
+    const current = store.loadState();
+    store.saveState({ ...current, oauth: null });
+    res.json({ ok: true });
   });
 
   let toolCache = null;
@@ -107,10 +186,6 @@ function createApp() {
     return toolCache;
   }
 
-  const asyncRoute = (handler) => (req, res, next) => {
-    Promise.resolve(handler(req, res, next)).catch(next);
-  };
-
   app.get('/api/status', (req, res) => {
     const state = store.loadState();
     const tools = getToolInfo();
@@ -123,6 +198,7 @@ function createApp() {
       passwordRequired: Boolean(config.APP_PASSWORD),
       autoConnecting: service.isAutoConnectPending(),
       tools,
+      oauth: oauth.getStatus(req, state.oauth),
     });
   });
 

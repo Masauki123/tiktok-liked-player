@@ -411,6 +411,169 @@ kbd {
   letter-spacing: -0.02em;
 }
 
+.oauth-block {
+  margin-bottom: 22px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.oauth-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.oauth-title-row h2 {
+  margin: 0;
+}
+
+.oauth-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(37, 244, 238, 0.32);
+  background: rgba(37, 244, 238, 0.08);
+  color: #9ff8f4;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.oauth-desc {
+  margin: 10px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.btn-tiktok {
+  border-color: rgba(37, 244, 238, 0.35);
+  background: linear-gradient(135deg, #16161f 0%, #0b0b12 100%);
+  color: #fff;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(254, 44, 85, 0.1);
+  gap: 10px;
+}
+
+.btn-tiktok:hover {
+  border-color: rgba(254, 44, 85, 0.55);
+  filter: brightness(1.14);
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+
+.btn-tiktok:active {
+  transform: translateY(0);
+}
+
+.btn-tiktok.is-unconfigured {
+  opacity: 0.62;
+  box-shadow: none;
+}
+
+.tiktok-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tiktok-icon svg {
+  display: block;
+}
+
+.oauth-connected {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(37, 244, 238, 0.25);
+  background: rgba(37, 244, 238, 0.07);
+}
+
+.oauth-connected img {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.oauth-connected-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.oauth-connected-meta strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oauth-connected-meta span {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.oauth-connected .btn {
+  padding: 7px 11px;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+.oauth-setup {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 196, 0, 0.25);
+  background: rgba(255, 196, 0, 0.08);
+  color: #ffdd8a;
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.oauth-setup code {
+  color: #fff3ce;
+  overflow-wrap: anywhere;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 16px;
+  color: #7f7f93;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
 .connect-card h2 {
   font-size: 21px;
 }

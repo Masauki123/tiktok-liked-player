@@ -9,6 +9,7 @@ const EMPTY_STATE = Object.freeze({
   connectedAt: null,
   lastSync: null,
   tracks: [],
+  oauth: null,
 });
 
 function cloneEmpty() {

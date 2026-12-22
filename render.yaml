@@ -9,6 +9,14 @@ services:
         sync: false
       - key: MAX_LIKES
         value: "1000"
+      # Optional: offizieller TikTok-Login (Login Kit). Client Key/Secret aus dem
+      # TikTok Developer Portal; Redirect-URI = https://<service>.onrender.com/api/oauth/tiktok/callback
+      # - key: TIKTOK_CLIENT_KEY
+      #   sync: false
+      # - key: TIKTOK_CLIENT_SECRET
+      #   sync: false
+      # - key: TIKTOK_SCOPES
+      #   value: user.info.basic
       # Optional: automatische Verbindung nach jedem Neustart (Cookies als Env-Var).
       # Auf dem Free-Plan ist die Festplatte flüchtig, daher geht die Verbindung
       # bei Spin-down/Deploy sonst verloren.

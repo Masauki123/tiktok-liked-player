@@ -10,6 +10,10 @@ process.env.APP_PASSWORD = '';
 process.env.TIKTOK_USERNAME = '';
 process.env.TIKTOK_COOKIES = '';
 process.env.MAX_LIKES = '5';
+process.env.TIKTOK_CLIENT_KEY = 'test_client_key';
+process.env.TIKTOK_CLIENT_SECRET = 'test_client_secret';
+process.env.TIKTOK_REDIRECT_URI = '';
+process.env.TIKTOK_SCOPES = 'user.info.basic';
 
 const cookies = require('../server/cookies');
 const tiktok = require('../server/tiktok');
@@ -135,4 +139,119 @@ test('API smoke: Status, Validierung, 404 und statische Auslieferung', async (t)
   assert.equal(indexRes.status, 200);
   const html = await indexRes.text();
   assert.match(html, /TikTok Liked Player/);
+});
+
+test('OAuth: Start-URL, State-Check, Token-Tausch (gemockt), Status und Disconnect', async (t) => {
+  const app = createApp();
+  const server = await new Promise((resolve) => {
+    const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const status = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(status.oauth.configured, true);
+  assert.deepEqual(status.oauth.missing, []);
+  assert.equal(status.oauth.redirectUri, `${base}/api/oauth/tiktok/callback`);
+  assert.equal(status.oauth.connected, false);
+
+  const start = await fetch(`${base}/api/oauth/tiktok/start`, { redirect: 'manual' });
+  assert.equal(start.status, 302);
+  const authorize = new URL(start.headers.get('location'));
+  assert.equal(authorize.origin + authorize.pathname, 'https://www.tiktok.com/v2/auth/authorize/');
+  assert.equal(authorize.searchParams.get('client_key'), 'test_client_key');
+  assert.equal(authorize.searchParams.get('response_type'), 'code');
+  assert.equal(authorize.searchParams.get('scope'), 'user.info.basic');
+  assert.equal(authorize.searchParams.get('redirect_uri'), `${base}/api/oauth/tiktok/callback`);
+  const state = authorize.searchParams.get('state');
+  assert.ok(state && state.length >= 32);
+
+  const setCookies = typeof start.headers.getSetCookie === 'function'
+    ? start.headers.getSetCookie()
+    : [start.headers.get('set-cookie') || ''];
+  const stateCookieHeader = setCookies.find((cookie) => cookie.startsWith('ttplayer_oauth_state=')) || '';
+  assert.ok(stateCookieHeader);
+  const stateCookie = stateCookieHeader.split(';')[0];
+
+  const bad = await fetch(`${base}/api/oauth/tiktok/callback?code=x&state=wrong`, {
+    headers: { Cookie: stateCookie },
+    redirect: 'manual',
+  });
+  assert.equal(bad.status, 302);
+  assert.match(bad.headers.get('location'), /oauth=error/);
+  assert.match(decodeURIComponent(bad.headers.get('location')), /State/i);
+
+  const realFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, options) => {
+    const target = String(url);
+    calls.push({ url: target, options });
+    if (target.startsWith('https://open.tiktokapis.com/v2/oauth/token/')) {
+      return new Response(JSON.stringify({
+        access_token: 'access_test',
+        expires_in: 3600,
+        open_id: 'open_test',
+        refresh_token: 'refresh_test',
+        refresh_expires_in: 86400,
+        scope: 'user.info.basic',
+        token_type: 'Bearer',
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (target.startsWith('https://open.tiktokapis.com/v2/user/info/')) {
+      return new Response(JSON.stringify({
+        data: { user: { open_id: 'open_test', union_id: 'union_test', display_name: 'Test User', avatar_url: 'https://cdn.example/avatar.jpg' } },
+        error: { code: 'ok', message: '' },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return realFetch(url, options);
+  };
+
+  try {
+    const callback = await fetch(`${base}/api/oauth/tiktok/callback?code=test_code&state=${encodeURIComponent(state)}`, {
+      headers: { Cookie: stateCookie },
+      redirect: 'manual',
+    });
+    assert.equal(callback.status, 302);
+    assert.match(callback.headers.get('location'), /oauth=success/);
+  } finally {
+    global.fetch = realFetch;
+  }
+
+  const tokenCall = calls.find((call) => call.url.includes('/v2/oauth/token/'));
+  assert.ok(tokenCall);
+  assert.equal(tokenCall.options.method, 'POST');
+  assert.match(tokenCall.options.body, /grant_type=authorization_code/);
+  assert.match(tokenCall.options.body, /code=test_code/);
+  assert.match(tokenCall.options.body, /client_secret=test_client_secret/);
+  const userCall = calls.find((call) => call.url.includes('/v2/user/info/'));
+  assert.ok(userCall);
+  assert.equal(userCall.options.headers.Authorization, 'Bearer access_test');
+
+  const after = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(after.oauth.connected, true);
+  assert.equal(after.oauth.displayName, 'Test User');
+  assert.equal(after.oauth.openId, 'open_test');
+  const serialized = JSON.stringify(after);
+  assert.equal(serialized.includes('access_test'), false);
+  assert.equal(serialized.includes('refresh_test'), false);
+
+  const disconnect = await fetch(`${base}/api/oauth/tiktok/disconnect`, { method: 'POST' });
+  assert.equal(disconnect.status, 200);
+  const afterDisconnect = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(afterDisconnect.oauth.connected, false);
+
+  const config = require('../server/config');
+  const saved = { key: config.TIKTOK_CLIENT_KEY, secret: config.TIKTOK_CLIENT_SECRET };
+  config.TIKTOK_CLIENT_KEY = '';
+  config.TIKTOK_CLIENT_SECRET = '';
+  try {
+    const notConfigured = await fetch(`${base}/api/oauth/tiktok/start`, { redirect: 'manual' });
+    assert.equal(notConfigured.status, 302);
+    const errorUrl = new URL(notConfigured.headers.get('location'), base);
+    assert.equal(errorUrl.searchParams.get('oauth'), 'error');
+    assert.match(errorUrl.searchParams.get('message') || '', /nicht konfiguriert/i);
+  } finally {
+    config.TIKTOK_CLIENT_KEY = saved.key;
+    config.TIKTOK_CLIENT_SECRET = saved.secret;
+  }
 });

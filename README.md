@@ -10,6 +10,7 @@ Ein persönlicher Web-Player für deine gelikten TikTok-Videos: Du verbindest de
 ## Features
 
 - **Account verbinden** über `cookies.txt` (Netscape-Export), JSON-Cookie-Export oder `sessionid=…`
+- **Offizieller TikTok-Login** (optional, Login Kit / OAuth 2.0): Button leitet zu TikTok weiter, du bestätigst die Freigabe, der Account wird verknüpft und das Profil angezeigt. Hinweis: Login Kit liefert **keine** gelikten Videos – die Liked-Liste bleibt daher cookie-basiert.
 - **Liked-Liste laden** über TikToks Web-API (`favorite/item_list`), inkl. Cover, Titel, Creator, Dauer
 - **MP3 on demand**: Audio wird erst beim ersten Abspielen per `yt-dlp` + `ffmpeg` erzeugt und lokal gecacht
 - **Player**: Play/Pause, Vor/Zurück, Seek, Lautstärke, Shuffle, Repeat (Aus/Alle/Einer), Autoplay des nächsten Titels, Prefetch des nächsten Tracks
@@ -66,6 +67,27 @@ Standardmäßig wird kein Passwort benötigt (`APP_PASSWORD` leer). Der Server b
 4. Im Player deinen Username (z. B. `@deinname`) und den kompletten Inhalt der `cookies.txt` einfügen und **Verbinden & Likes laden** klicken.
 
 **Alternative ohne Extension:** DevTools (`F12`) → *Application* → *Cookies* → `https://www.tiktok.com` → Wert von `sessionid` kopieren und als `sessionid=DEIN_WERT` einfügen. Der komplette `cookies.txt`-Export ist aber zuverlässiger (enthält u. a. `ttwid`, `msToken`, `tt_chain_token`).
+
+## Offizieller TikTok-Login (Login Kit) einrichten
+
+Der Button **„Mit TikTok verbinden“** nutzt TikToks offizielles Login Kit (OAuth 2.0). Er funktioniert erst, wenn du eine TikTok-Developer-App anlegst und die Zugangsdaten auf dem Server setzt:
+
+1. Auf <https://developers.tiktok.com/> einloggen und unter **Manage apps** eine App anlegen.
+2. Beim Produkt **Login Kit** die **Redirect-URI** eintragen. Sie muss exakt mit der URL deines Servers übereinstimmen und mit `https` beginnen, z. B.:
+   ```
+   https://tiktok-liked-player-xxxx.onrender.com/api/oauth/tiktok/callback
+   ```
+   Die passende URL zeigt dir die App auch im gelben Hinweis unter dem Button an (bzw. `http://localhost:3000/api/oauth/tiktok/callback` bei lokalem Test – TikTok verlangt für Redirect-URIs HTTPS, nutze lokal dafür z. B. `cloudflared tunnel`).
+3. Beim Service die Umgebungsvariablen setzen (Render: **Environment** → Add Environment Variable):
+   - `TIKTOK_CLIENT_KEY` = Client Key deiner TikTok-App
+   - `TIKTOK_CLIENT_SECRET` = Client Secret deiner TikTok-App
+   - optional `TIKTOK_REDIRECT_URI` (nur nötig, wenn sie von der automatisch abgeleiteten URL abweicht)
+   - optional `TIKTOK_SCOPES` (Standard: `user.info.basic`; für den Username zusätzlich `user.info.profile`, sofern in der App aktiviert)
+4. Speichern/Redeployen, Seite neu laden → der Button ist aktiv.
+
+**Ablauf:** Klick → Weiterleitung zu `tiktok.com/v2/auth/authorize/` → du loggst dich ein und bestätigst die Freigabe → TikTok leitet zurück zu `/api/oauth/tiktok/callback` → Server tauscht den Code gegen ein Access Token, lädt das Profil und speichert die Verbindung. Tokens bleiben serverseitig und werden nicht an den Browser geschickt.
+
+**Wichtig zur Liked-Liste:** Die Login-Kit-Scopes (`user.info.basic`, `user.info.profile`, `user.info.stats`, `video.list`) enthalten **keine Likes**. Auch die Display API liefert nur deine eigenen öffentlichen Videos. Es gibt zwar in der separaten **Research API** einen Endpunkt „Query User Liked Videos“, dieser ist aber genehmigten Forschungsprojekten vorbehalten und nicht für private Web-Apps gedacht. Deshalb: offizieller Login für die Account-Verknüpfung, Cookies für die Liked-Liste → danach werden alle Likes geladen und im Player (Loop/Repeat/Shuffle) abgespielt.
 
 ## Auf GitHub hochladen & online stellen (Handy-Link)
 
@@ -128,6 +150,10 @@ Die ausgegebene `https://…trycloudflare.com`-URL auf dem Handy öffnen (Tunnel
 | `APP_PASSWORD` | leer | Optionales Zugriffspasswort für die App (Cookie-Login) |
 | `TIKTOK_USERNAME` | leer | Optional: Auto-Connect-Username (z. B. `deinname`) |
 | `TIKTOK_COOKIES` | leer | Optional: Cookies für Auto-Connect (cookies.txt-Inhalt oder `sessionid=…`) |
+| `TIKTOK_CLIENT_KEY` | leer | Optional: Client Key der TikTok-Developer-App (Login Kit) |
+| `TIKTOK_CLIENT_SECRET` | leer | Optional: Client Secret der TikTok-Developer-App (Login Kit) |
+| `TIKTOK_REDIRECT_URI` | abgeleitet | Optional: Redirect-URI; Standard ist `<proto>://<host>/api/oauth/tiktok/callback` |
+| `TIKTOK_SCOPES` | `user.info.basic` | Komma-getrennte Login-Kit-Scopes |
 | `YTDLP_PATH` | `yt-dlp` | Pfad/Name der yt-dlp-Binary |
 | `FFMPEG_PATH` | `ffmpeg` | Pfad/Name der ffmpeg-Binary |
 
@@ -140,6 +166,7 @@ server/
   app.js           Express-Routen, Auth, Audio-/Cover-Streaming
   service.js       Connect/Sync-Logik
   tiktok.js        Profil/secUid, Challenge-Solver, Liked-API, Cover-Cache
+  oauth.js         Offizieller TikTok-Login (Login Kit / OAuth 2.0)
   audio.js         yt-dlp + ffmpeg → MP3, Locks, Cache
   cookies.js       Cookie-Parser (Netscape/JSON/Raw) + Netscape-Writer
   store.js         Persistenter State in data/state.json
@@ -157,7 +184,10 @@ server/
 | --- | --- | --- |
 | `GET` | `/healthz` | Healthcheck (öffentlich) |
 | `POST` | `/api/auth` | Passwort-Login (wenn `APP_PASSWORD` gesetzt) |
-| `GET` | `/api/status` | Verbindungsstatus, Tool-Versionen, Auto-Connect-Status |
+| `GET` | `/api/status` | Verbindungsstatus, Tool-Versionen, Auto-Connect-Status, OAuth-Status |
+| `GET` | `/api/oauth/tiktok/start` | Startet den offiziellen TikTok-Login (Redirect zu TikTok) |
+| `GET` | `/api/oauth/tiktok/callback` | OAuth-Callback: Code-Tausch, Profil laden, verbinden |
+| `POST` | `/api/oauth/tiktok/disconnect` | Offiziellen TikTok-Login trennen |
 | `POST` | `/api/connect` | `{ username, cookies }` → verbindet, lädt Likes |
 | `POST` | `/api/sync` | Likes erneut laden |
 | `POST` | `/api/disconnect` | Cookies + Like-Liste entfernen |
@@ -171,6 +201,9 @@ server/
 - **„Keine Likes gefunden“** → Prüfe, ob du Likes gesetzt hast und ob die Cookies wirklich von deinem eingeloggten Account stammen. Ein erneutes Synchronisieren kann helfen.
 - **Audio-Fehler / yt-dlp schlägt fehl** → `yt-dlp` aktualisieren (`pip install -U yt-dlp` bzw. auf Render neu deployen) und prüfen, ob `ffmpeg` installiert ist. Die Statusleiste oben warnt, wenn Tools fehlen.
 - **TikTok blockt mit Challenge** → Cookies neu exportieren; ggf. anderes Netzwerk/VPN testen. Der Server versucht die Challenge automatisch zu lösen.
+- **„Mit TikTok verbinden“ ist ausgegraut / meldet „nicht konfiguriert“** → `TIKTOK_CLIENT_KEY` und `TIKTOK_CLIENT_SECRET` setzen und neu deployen. Der gelbe Hinweis unter dem Button zeigt die exakt einzutragende Redirect-URI.
+- **TikTok-Login-Fehler „redirect_uri mismatch“** → In der TikTok-Developer-App muss exakt dieselbe Redirect-URI eingetragen sein (inkl. `https://`, ohne Parameter/Fragment).
+- **OAuth-Login klappt, aber keine Likes** → Das ist erwartet: Login Kit gibt keine Likes frei. Cookies im Feld darunter einfügen; danach werden die Likes geladen.
 - **Port belegt** → `PORT=3001 npm start`.
 - **Große Bibliothek** → `MAX_LIKES` erhöhen (max. 5000); die UI lädt in 48er-Blöcken nach.
 
