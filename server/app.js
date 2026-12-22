@@ -9,6 +9,7 @@ const service = require('./service');
 const audio = require('./audio');
 const tiktok = require('./tiktok');
 const oauth = require('./oauth');
+const login = require('./login');
 
 const AUTH_COOKIE = 'ttplayer_auth';
 const OAUTH_STATE_COOKIE = 'ttplayer_oauth_state';
@@ -199,6 +200,8 @@ function createApp() {
       autoConnecting: service.isAutoConnectPending(),
       tools,
       oauth: oauth.getStatus(req, state.oauth),
+      loginWindowAvailable: login.isAvailable(req),
+      login: login.getStatus(req),
     });
   });
 
@@ -210,12 +213,21 @@ function createApp() {
     res.json(result);
   }));
 
+  app.post('/api/login/browser', (req, res) => {
+    res.json(login.openLoginWindow(req));
+  });
+
+  app.get('/api/login/browser/status', (req, res) => {
+    res.json(login.getStatus(req));
+  });
+
   app.post('/api/sync', asyncRoute(async (req, res) => {
     const result = await service.syncAccount();
     res.json(result);
   }));
 
   app.post('/api/disconnect', (req, res) => {
+    login.resetJob();
     res.json(service.resetConnection());
   });
 
@@ -292,7 +304,7 @@ function createApp() {
       return res.status(400).json({ error: 'Ungültige JSON-Anfrage.' });
     }
     const status = Number(err?.status) >= 400 && Number(err?.status) < 600 ? Number(err.status) : 500;
-    if (status >= 500) console.error('[server]', err);
+    if (status >= 500 && status !== 501) console.error('[server]', err);
     return res.status(status).json({ error: err.message || 'Interner Serverfehler.' });
   });
 

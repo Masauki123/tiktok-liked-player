@@ -3,6 +3,7 @@ const config = require('./config');
 const store = require('./store');
 const cookiesUtil = require('./cookies');
 const tiktok = require('./tiktok');
+const browser = require('./browser');
 
 class AppError extends Error {
   constructor(status, message) {
@@ -26,6 +27,49 @@ function normalizeEnvCookies(raw) {
   if (text.includes('\\n') && !text.includes('\n')) text = text.replace(/\\n/g, '\n');
   if (text.includes('\\t') && !text.includes('\t')) text = text.replace(/\\t/g, '\t');
   return text;
+}
+
+async function fetchLikedTracks({ secUid, username, cookieHeader, cookies, maxTracks }) {
+  const preferBrowser = config.BROWSER_FETCH === 'always';
+  const browserEnabled = browser.isEnabled();
+  const errors = [];
+
+  const runHttp = () => tiktok.fetchLikedItems({ secUid, username, cookieHeader, maxTracks });
+  const runBrowser = () => browser.fetchLikedItems({ username, cookies, maxTracks });
+
+  if (preferBrowser && browserEnabled) {
+    try {
+      const tracks = await runBrowser();
+      if (tracks.length) return { tracks, source: 'browser' };
+    } catch (err) {
+      errors.push(`Browser: ${err.message}`);
+    }
+    try {
+      const tracks = await runHttp();
+      return { tracks, source: 'http' };
+    } catch (err) {
+      errors.push(`HTTP: ${err.message}`);
+    }
+  } else {
+    let httpTracks = null;
+    try {
+      httpTracks = await runHttp();
+      if (httpTracks.length) return { tracks: httpTracks, source: 'http' };
+    } catch (err) {
+      errors.push(`HTTP: ${err.message}`);
+    }
+    if (browserEnabled) {
+      try {
+        const tracks = await runBrowser();
+        return { tracks, source: 'browser' };
+      } catch (err) {
+        errors.push(`Browser: ${err.message}`);
+      }
+    }
+    if (httpTracks !== null) return { tracks: httpTracks, source: 'http' };
+  }
+
+  throw new Error(errors.length ? errors.join(' | ') : 'Likes konnten nicht geladen werden.');
 }
 
 async function connectAccount({ username, cookiesInput }) {
@@ -59,14 +103,19 @@ async function connectAccount({ username, cookiesInput }) {
   }
 
   const requestHeader = cookiesUtil.appendCookies(baseHeader, profile.extraCookies || []);
+  const browserCookies = cookiesUtil.mergeCookies(parsed, profile.extraCookies || []);
   let tracks;
+  let source = 'http';
   try {
-    tracks = await tiktok.fetchLikedItems({
+    const result = await fetchLikedTracks({
       secUid: profile.secUid,
       username: profile.uniqueId || cleanName,
       cookieHeader: requestHeader,
+      cookies: browserCookies,
       maxTracks: config.MAX_LIKES,
     });
+    tracks = result.tracks;
+    source = result.source;
   } catch (err) {
     throw new AppError(502, `Mit TikTok verbunden, aber die Likes konnten nicht geladen werden: ${err.message}`);
   }
@@ -92,7 +141,7 @@ async function connectAccount({ username, cookiesInput }) {
     warning = 'Keine gelikten Videos gefunden. Prüfe, ob du in TikTok Likes gesetzt hast und ob die Cookies wirklich von deinem eingeloggten Account stammen.';
   }
 
-  return { ok: true, username: state.username, count: tracks.length, warning };
+  return { ok: true, username: state.username, count: tracks.length, warning, source };
 }
 
 async function syncAccount() {
@@ -116,14 +165,19 @@ async function syncAccount() {
   }
 
   const requestHeader = cookiesUtil.appendCookies(baseHeader, extraCookies);
+  const browserCookies = cookiesUtil.mergeCookies(state.cookies, extraCookies);
   let tracks;
+  let source = 'http';
   try {
-    tracks = await tiktok.fetchLikedItems({
+    const result = await fetchLikedTracks({
       secUid,
       username,
       cookieHeader: requestHeader,
+      cookies: browserCookies,
       maxTracks: config.MAX_LIKES,
     });
+    tracks = result.tracks;
+    source = result.source;
   } catch (err) {
     throw new AppError(502, err.message);
   }
@@ -136,7 +190,7 @@ async function syncAccount() {
     lastSync: new Date().toISOString(),
   };
   store.saveState(nextState);
-  return { ok: true, count: tracks.length, username };
+  return { ok: true, count: tracks.length, username, source };
 }
 
 function resetConnection() {
@@ -152,15 +206,20 @@ function resetConnection() {
 function publicTracks() {
   const state = store.loadState();
   const audio = require('./audio');
-  return (state.tracks || []).map((track) => ({
-    ...track,
-    cached: audio.hasAudio(track.id),
-    coverUrl: `/api/tracks/${encodeURIComponent(track.id)}/cover`,
-  }));
+  return (state.tracks || []).map((track) => {
+    const { playUrl, ...rest } = track;
+    void playUrl;
+    return {
+      ...rest,
+      cached: audio.hasAudio(track.id),
+      coverUrl: `/api/tracks/${encodeURIComponent(track.id)}/cover`,
+    };
+  });
 }
 
 module.exports = {
   AppError,
+  fetchLikedTracks,
   connectAccount,
   syncAccount,
   resetConnection,

@@ -165,6 +165,26 @@ function appendCookies(header, extras) {
   return [...map.entries()].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
+function mergeCookies(cookies, extras) {
+  const list = Array.isArray(cookies) ? cookies : [];
+  const extraEntries = (extras || [])
+    .filter((extra) => extra && extra.name && extra.value != null)
+    .map((extra) => [String(extra.name), String(extra.value)]);
+  if (!extraEntries.length) return list;
+  const extraMap = new Map(extraEntries);
+  const merged = list.map((cookie) => (
+    extraMap.has(cookie.name) ? { ...cookie, value: extraMap.get(cookie.name) } : cookie
+  ));
+  for (const [name, value] of extraEntries) {
+    if (!list.some((cookie) => cookie.name === name)) {
+      merged.push({
+        name, value, domain: '.tiktok.com', path: '/', secure: true, httpOnly: false, expires: 0,
+      });
+    }
+  }
+  return merged;
+}
+
 function sanitizeCookieField(value) {
   return String(value ?? '').replace(/[\t\r\n]/g, ' ').trim();
 }
@@ -210,4 +230,5 @@ module.exports = {
   parseNetscape,
   parseRawHeader,
   parseJsonCookies,
+  mergeCookies,
 };

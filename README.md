@@ -10,9 +10,10 @@ Ein persönlicher Web-Player für deine gelikten TikTok-Videos: Du verbindest de
 ## Features
 
 - **Account verbinden** über `cookies.txt` (Netscape-Export), JSON-Cookie-Export oder `sessionid=…`
+- **Sofort-Login im Browser-Fenster (lokal am PC)**: Ein Klick öffnet ein echtes TikTok-Login-Fenster, wartet auf den Login und verbindet den Account automatisch (nicht auf Render/Servern ohne Display verfügbar)
 - **Offizieller TikTok-Login** (optional, Login Kit / OAuth 2.0): Button leitet zu TikTok weiter, du bestätigst die Freigabe, der Account wird verknüpft und das Profil angezeigt. Hinweis: Login Kit liefert **keine** gelikten Videos – die Liked-Liste bleibt daher cookie-basiert.
-- **Liked-Liste laden** über TikToks Web-API (`favorite/item_list`), inkl. Cover, Titel, Creator, Dauer
-- **MP3 on demand**: Audio wird erst beim ersten Abspielen per `yt-dlp` + `ffmpeg` erzeugt und lokal gecacht
+- **Liked-Liste laden** über TikToks Web-API (`favorite/item_list`) – mit automatischem **Browser-Fallback** (Playwright/Chromium bzw. Edge/Chrome): Wenn die direkte HTTP-Abfrage leer bleibt, signiert ein echter Browser die Requests selbst und die JSON-Antworten werden mitgelesen. Inkl. Cover, Titel, Creator, Dauer
+- **MP3 on demand**: Wenn die signierte Audio-URL (`music.playUrl`) gültig ist, wandelt `ffmpeg` sie direkt in MP3 um; sonst lädt `yt-dlp` das Video und extrahiert die Tonspur. Alles wird lokal gecacht
 - **Player**: Play/Pause, Vor/Zurück, Seek, Lautstärke, Shuffle, Repeat (Aus/Alle/Einer), Autoplay des nächsten Titels, Prefetch des nächsten Tracks
 - **Suche** nach Titel oder Creator, inkrementelles Nachladen bei großen Bibliotheken
 - **Handy-tauglich**: responsives Layout, Media-Session-Steuerung (Lock-Screen/Kopfhörer), PWA-Manifest + Service Worker
@@ -25,6 +26,7 @@ Ein persönlicher Web-Player für deine gelikten TikTok-Videos: Du verbindest de
 - **Node.js** ≥ 20 (getestet mit 22)
 - **yt-dlp** (getestet mit 2026.03.17)
 - **ffmpeg** (inkl. ffprobe)
+- **Chromium, Edge oder Chrome** (für den Browser-Fallback der Liked-Liste; im Docker-Image ist Chromium enthalten)
 
 Windows (Beispiel):
 
@@ -58,6 +60,8 @@ Dann <http://localhost:3000> öffnen.
 
 Standardmäßig wird kein Passwort benötigt (`APP_PASSWORD` leer). Der Server bindet auf `0.0.0.0:3000`. Daten (State, Cookies, MP3s, Cover) landen im Ordner `data/`, der via `.gitignore` ausgeschlossen ist.
 
+**Lokaler Schnell-Login:** Läuft der Server auf deinem PC, erscheint auf der Startseite der Button **„Sofort-Login im TikTok-Fenster (PC)“**. Er öffnet ein echtes Edge/Chrome-Fenster bei TikTok; sobald du dort eingeloggt bist, werden Cookies, Username und Likes automatisch übernommen. Auf Servern ohne Display (z. B. Render) wird der Button ausgeblendet – dort nutzt du Cookies.
+
 ### Cookies holen
 
 1. Auf <https://www.tiktok.com/> mit deinem Account einloggen.
@@ -87,6 +91,8 @@ Der Button **„Mit TikTok verbinden“** nutzt TikToks offizielles Login Kit (O
 
 **Ablauf:** Klick → Weiterleitung zu `tiktok.com/v2/auth/authorize/` → du loggst dich ein und bestätigst die Freigabe → TikTok leitet zurück zu `/api/oauth/tiktok/callback` → Server tauscht den Code gegen ein Access Token, lädt das Profil und speichert die Verbindung. Tokens bleiben serverseitig und werden nicht an den Browser geschickt.
 
+> **Tipp:** Für die Likes brauchst du zusätzlich die Cookies. Der Server versucht zuerst die schnelle HTTP-API und fällt bei leerer/blockierter Antwort automatisch auf einen echten (headless) Browser zurück, der die TikTok-Requests selbst signiert. Im Docker-Image ist dafür Chromium enthalten.
+
 **Wichtig zur Liked-Liste:** Die Login-Kit-Scopes (`user.info.basic`, `user.info.profile`, `user.info.stats`, `video.list`) enthalten **keine Likes**. Auch die Display API liefert nur deine eigenen öffentlichen Videos. Es gibt zwar in der separaten **Research API** einen Endpunkt „Query User Liked Videos“, dieser ist aber genehmigten Forschungsprojekten vorbehalten und nicht für private Web-Apps gedacht. Deshalb: offizieller Login für die Account-Verknüpfung, Cookies für die Liked-Liste → danach werden alle Likes geladen und im Player (Loop/Repeat/Shuffle) abgespielt.
 
 ## Auf GitHub hochladen & online stellen (Handy-Link)
@@ -110,7 +116,7 @@ Stelle sicher, dass `data/` **nicht** im Commit ist (steht in `.gitignore`).
 
 1. Auf <https://render.com/> anmelden (GitHub-Login).
 2. **New → Blueprint** → dein GitHub-Repo auswählen → **Apply**.
-3. Render liest `render.yaml` und baut das Docker-Image (`node:22-slim` + `ffmpeg` + `yt-dlp`).
+3. Render liest `render.yaml` und baut das Docker-Image (`node:22-slim` + `ffmpeg` + `yt-dlp` + `chromium`). Der Browser-Fallback braucht etwas mehr Arbeitsspeicher – auf dem Free-Plan kann der erste Sync dadurch etwas länger dauern.
 4. Beim Service unter **Environment** setzen:
    - `APP_PASSWORD` = ein selbst gewähltes Passwort (schützt die App im Internet)
    - optional `MAX_LIKES` = `1000` (Standard)
@@ -156,6 +162,9 @@ Die ausgegebene `https://…trycloudflare.com`-URL auf dem Handy öffnen (Tunnel
 | `TIKTOK_SCOPES` | `user.info.basic` | Komma-getrennte Login-Kit-Scopes |
 | `YTDLP_PATH` | `yt-dlp` | Pfad/Name der yt-dlp-Binary |
 | `FFMPEG_PATH` | `ffmpeg` | Pfad/Name der ffmpeg-Binary |
+| `BROWSER_FETCH` | `auto` | `auto`: HTTP-API zuerst, Browser-Fallback bei leerer Antwort · `always`: Browser zuerst · `off`: kein Browser-Fallback |
+| `BROWSER_HEADLESS` | `1` | `0` zeigt das Browser-Fenster beim Likes-Abruf (nur mit Display sinnvoll) |
+| `PLAYWRIGHT_CHROMIUM_PATH` | automatisch | Optionaler Pfad zu Chromium/Edge/Chrome (im Docker: `/usr/bin/chromium`) |
 
 ## Wie es funktioniert
 
@@ -166,15 +175,17 @@ server/
   app.js           Express-Routen, Auth, Audio-/Cover-Streaming
   service.js       Connect/Sync-Logik
   tiktok.js        Profil/secUid, Challenge-Solver, Liked-API, Cover-Cache
+  browser.js       Playwright/Chromium: Login-Fenster + signierter Likes-Abruf
+  login.js         Lokaler Login-Job (Fenster öffnen, Session erkennen)
   oauth.js         Offizieller TikTok-Login (Login Kit / OAuth 2.0)
-  audio.js         yt-dlp + ffmpeg → MP3, Locks, Cache
+  audio.js         direkte playUrl + yt-dlp/ffmpeg → MP3, Locks, Cache
   cookies.js       Cookie-Parser (Netscape/JSON/Raw) + Netscape-Writer
   store.js         Persistenter State in data/state.json
   config.js        Pfade, Env, Binary-Suche
 ```
 
-- **Connect:** Cookies werden geparst und gegen `passport/web/account/info` validiert. Danach wird das Profil geladen, die `secUid` extrahiert (inkl. JS-Challenge-Solver, falls TikTok eine WAF-Challenge zeigt) und `api/favorite/item_list` seitenweise mit Cursor paginiert.
-- **Audio:** `GET /api/tracks/:id/audio` erzeugt bei Bedarf per `yt-dlp --cookies data/cookies.txt -f bestaudio/best -x --audio-format mp3` eine MP3 in `data/audio/<id>.mp3` und liefert sie mit Range-Support aus. Gleichzeitige Anfragen für denselben Track werden über einen Lock zusammengeführt.
+- **Connect:** Cookies werden geparst und gegen `passport/web/account/info` validiert. Danach wird das Profil geladen, die `secUid` extrahiert (inkl. JS-Challenge-Solver, falls TikTok eine WAF-Challenge zeigt) und `api/favorite/item_list` seitenweise mit Cursor paginiert. Bleibt die HTTP-Antwort leer oder wird blockiert, öffnet der Server headless Chromium/Edge mit denselben Cookies, klickt den Likes-Tab im Profil, scrollt und liest die signierten `item_list`-Antworten mit. Der Login im sichtbaren Fenster (`POST /api/login/browser`) ist nur verfügbar, wenn der Server lokal mit Display läuft.
+- **Audio:** `GET /api/tracks/:id/audio` erzeugt bei Bedarf eine MP3 in `data/audio/<id>.mp3` und liefert sie mit Range-Support aus. Zuerst wird versucht, die in der Like-Liste enthaltene signierte `music.playUrl` direkt per `ffmpeg` umzuwandeln; ist sie abgelaufen oder fehlt sie, folgt `yt-dlp --cookies data/cookies.txt -f bestaudio/best -x --audio-format mp3`. Gleichzeitige Anfragen für denselben Track werden über einen Lock zusammengeführt.
 - **Cover:** `GET /api/tracks/:id/cover` lädt das TikTok-Cover serverseitig und cached es in `data/covers/`.
 - **Auth:** Bei gesetztem `APP_PASSWORD` wird nach `POST /api/auth` ein HttpOnly-Cookie gesetzt; damit funktionieren auch `<audio>`- und `<img>`-Requests geschützt.
 
@@ -184,7 +195,9 @@ server/
 | --- | --- | --- |
 | `GET` | `/healthz` | Healthcheck (öffentlich) |
 | `POST` | `/api/auth` | Passwort-Login (wenn `APP_PASSWORD` gesetzt) |
-| `GET` | `/api/status` | Verbindungsstatus, Tool-Versionen, Auto-Connect-Status, OAuth-Status |
+| `GET` | `/api/status` | Verbindungsstatus, Tool-Versionen, Auto-Connect-Status, OAuth-/Login-Status |
+| `POST` | `/api/login/browser` | Öffnet lokal ein TikTok-Login-Fenster und verbindet danach automatisch |
+| `GET` | `/api/login/browser/status` | Fortschritt des lokalen Login-Fensters (`starting`/`waiting`/`connecting`/`done`/`error`) |
 | `GET` | `/api/oauth/tiktok/start` | Startet den offiziellen TikTok-Login (Redirect zu TikTok) |
 | `GET` | `/api/oauth/tiktok/callback` | OAuth-Callback: Code-Tausch, Profil laden, verbinden |
 | `POST` | `/api/oauth/tiktok/disconnect` | Offiziellen TikTok-Login trennen |
@@ -199,7 +212,9 @@ server/
 
 - **„Session abgelaufen oder ungültig“** → Neu bei TikTok einloggen, Cookies erneut exportieren. Bei Render hilft es, `TIKTOK_COOKIES` zu aktualisieren.
 - **„Keine Likes gefunden“** → Prüfe, ob du Likes gesetzt hast und ob die Cookies wirklich von deinem eingeloggten Account stammen. Ein erneutes Synchronisieren kann helfen.
-- **Audio-Fehler / yt-dlp schlägt fehl** → `yt-dlp` aktualisieren (`pip install -U yt-dlp` bzw. auf Render neu deployen) und prüfen, ob `ffmpeg` installiert ist. Die Statusleiste oben warnt, wenn Tools fehlen.
+- **Audio-Fehler / yt-dlp schlägt fehl** → `yt-dlp` aktualisieren (`pip install -U yt-dlp` bzw. auf Render neu deployen) und prüfen, ob `ffmpeg` installiert ist. Die Statusleiste oben warnt, wenn Tools fehlen. Meist klappt zuerst der direkte Weg über `music.playUrl`.
+- **Likes bleiben leer / Browser-Fallback schlägt fehl** → Prüfe, ob Chromium/Edge/Chrome installiert ist (`chromium` ist im Docker-Image enthalten). Lokal kann `PLAYWRIGHT_CHROMIUM_PATH` gesetzt werden. Mit `BROWSER_FETCH=off` lässt sich der Browser-Fallback abschalten, mit `always` erzwingen.
+- **„Sofort-Login im TikTok-Fenster“ wird nicht angezeigt** → Das ist auf Servern ohne Display (Render, Linux ohne `DISPLAY`) normal. Lokal starten (`npm start`) oder Cookies einfügen. Falls TikTok das Login-Fenster mit „zu viele Versuche“ blockiert: 30–60 Min. warten, QR-Code im Fenster nutzen oder anderes Netz (Handy-Hotspot) probieren.
 - **TikTok blockt mit Challenge** → Cookies neu exportieren; ggf. anderes Netzwerk/VPN testen. Der Server versucht die Challenge automatisch zu lösen.
 - **„Mit TikTok verbinden“ ist ausgegraut / meldet „nicht konfiguriert“** → `TIKTOK_CLIENT_KEY` und `TIKTOK_CLIENT_SECRET` setzen und neu deployen. Der gelbe Hinweis unter dem Button zeigt die exakt einzutragende Redirect-URI.
 - **TikTok-Login-Fehler „redirect_uri mismatch“** → In der TikTok-Developer-App muss exakt dieselbe Redirect-URI eingetragen sein (inkl. `https://`, ohne Parameter/Fragment).
@@ -213,7 +228,7 @@ server/
 npm test
 ```
 
-Prüft Cookie-Parser, Item-Normalisierung und die API-Grundlogik (ohne TikTok-Netzwerkzugriff).
+Prüft Cookie-Parser, Item-Normalisierung, Browser-Helfer, die HTTP/Browser-Fallback-Logik und die API-Grundlogik (ohne TikTok-Netzwerkzugriff).
 
 ## Rechtliches / Sicherheit
 

@@ -263,8 +263,12 @@ function normalizeItem(item) {
     video.thumbnail,
     video.dynamicCover,
     video.coverUrl,
+    music.coverLarge,
+    music.coverMedium,
+    music.coverThumb,
     item.cover,
   );
+  const playUrl = pickUrl(music.playUrl);
   const durationRaw = Number(video.duration) || Number(music.duration) || 0;
   const title = String(item.desc || music.title || `TikTok #${id}`).replace(/\s+/g, ' ').trim();
 
@@ -279,6 +283,7 @@ function normalizeItem(item) {
     createTime: Number(item.createTime) || 0,
     musicTitle: String(music.title || ''),
     musicAuthor: String(music.authorName || ''),
+    playUrl: /^https?:\/\//i.test(playUrl) ? playUrl : '',
     likeCount: Number(item.stats?.diggCount ?? item.statsV2?.diggCount ?? 0) || 0,
   };
 }

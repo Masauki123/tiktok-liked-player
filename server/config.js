@@ -64,4 +64,11 @@ module.exports = {
   TIKTOK_SCOPES: (process.env.TIKTOK_SCOPES || 'user.info.basic').replace(/\s+/g, ''),
   YTDLP_BIN: resolveBinary(process.env.YTDLP_PATH || 'yt-dlp'),
   FFMPEG_BIN: resolveBinary(process.env.FFMPEG_PATH || 'ffmpeg'),
+  BROWSER_FETCH: (() => {
+    const raw = String(process.env.BROWSER_FETCH || 'auto').trim().toLowerCase();
+    if (['0', 'false', 'off', 'no'].includes(raw)) return 'off';
+    if (['always', 'browser', 'force'].includes(raw)) return 'always';
+    return 'auto';
+  })(),
+  BROWSER_HEADLESS: !['0', 'false', 'off', 'no'].includes(String(process.env.BROWSER_HEADLESS ?? '1').trim().toLowerCase()),
 };

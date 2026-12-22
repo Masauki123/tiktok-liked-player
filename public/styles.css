@@ -553,6 +553,25 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+.local-login {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.local-login .btn-block {
+  padding: 12px 18px;
+  font-size: 14px;
+}
+
+.local-login .oauth-setup {
+  margin: 0;
+}
+
+.local-login .muted {
+  margin: 0;
+}
+
 .divider {
   display: flex;
   align-items: center;

@@ -1,11 +1,23 @@
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { AUDIO_DIR, TMP_DIR, COOKIES_FILE, YTDLP_BIN } = require('./config');
+const { AUDIO_DIR, TMP_DIR, COOKIES_FILE, YTDLP_BIN, FFMPEG_BIN } = require('./config');
 const { writeCookiesFile } = require('./cookies');
 
 const locks = new Map();
 const ANSI_RE = /\x1B\[[0-?]*[ -/]*[@-~]/g;
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const DIRECT_AUDIO_HOSTS = [
+  'tiktokcdn.com',
+  'tiktokcdn-us.com',
+  'tiktokcdn-eu.com',
+  'tiktok.com',
+  'tiktokv.com',
+  'ttwstatic.com',
+  'byteoversea.com',
+  'ibytedtos.com',
+  'muscdn.com',
+];
 
 function stripAnsi(text) {
   return String(text || '').replace(ANSI_RE, '');
@@ -57,6 +69,113 @@ function summarizeYtDlpError(output, exitCode) {
   const chosen = (errorLines.length ? errorLines : lines.slice(-4)).slice(-4).join(' | ');
   if (chosen) return chosen.slice(0, 600);
   return `yt-dlp endete mit Code ${exitCode}`;
+}
+
+function isAllowedDirectUrl(raw) {
+  try {
+    const url = new URL(String(raw));
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    const host = url.hostname.toLowerCase();
+    if (!host || host === 'localhost' || host.includes(':') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
+    return DIRECT_AUDIO_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  } catch (_) {
+    return false;
+  }
+}
+
+function summarizeFfmpegError(output, exitCode) {
+  const lines = stripAnsi(output)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const chosen = lines.slice(-3).join(' | ');
+  return chosen ? chosen.slice(0, 400) : `ffmpeg endete mit Code ${exitCode}`;
+}
+
+function runFfmpeg(args, timeoutMs = 25000) {
+  return new Promise((resolve, reject) => {
+    let stderr = '';
+    let settled = false;
+    let child;
+
+    try {
+      child = spawn(FFMPEG_BIN, args, { windowsHide: true });
+    } catch (err) {
+      reject(err);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { child.kill('SIGKILL'); } catch (_) { /* ignore */ }
+      reject(new Error('Zeitüberschreitung beim direkten Audio-Download.'));
+    }, timeoutMs);
+
+    child.stderr.on('data', (chunk) => {
+      stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+    });
+
+    child.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on('close', (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(summarizeFfmpegError(stderr, code)));
+    });
+  });
+}
+
+// The web API item contains a signed audio URL (music.playUrl). When it is
+// still valid, ffmpeg can turn it into MP3 directly without yt-dlp.
+async function tryDirectAudio(track, id, target) {
+  if (!isAllowedDirectUrl(track.playUrl)) return false;
+  const produced = path.join(TMP_DIR, `${id}.direct.mp3`);
+  try {
+    if (fs.existsSync(produced)) fs.unlinkSync(produced);
+  } catch (_) {
+    // ignore
+  }
+
+  const args = [
+    '-hide_banner',
+    '-nostdin',
+    '-loglevel', 'error',
+    '-y',
+    '-user_agent', BROWSER_UA,
+    '-headers', 'Referer: https://www.tiktok.com/\r\n',
+    '-i', track.playUrl,
+    '-vn',
+    '-c:a', 'libmp3lame',
+    '-b:a', '192k',
+    produced,
+  ];
+
+  try {
+    await runFfmpeg(args, 25000);
+    if (!fs.existsSync(produced) || fs.statSync(produced).size === 0) return false;
+    try {
+      if (fs.existsSync(target)) fs.unlinkSync(target);
+    } catch (_) {
+      // ignore
+    }
+    fs.renameSync(produced, target);
+    return true;
+  } catch (_) {
+    try {
+      if (fs.existsSync(produced)) fs.unlinkSync(produced);
+    } catch (_) {
+      // ignore
+    }
+    return false;
+  }
 }
 
 function runYtDlp(args, timeoutMs = 240000) {
@@ -128,6 +247,11 @@ function ensureAudio(track, cookies) {
     writeCookiesFile(cookies || []);
     cleanupTmp(id);
 
+    if (await tryDirectAudio(track, id, target)) {
+      cleanupTmp(id);
+      return target;
+    }
+
     const outputTemplate = path.join(TMP_DIR, `${id}.%(ext)s`);
     const args = [
       '--ignore-config',
@@ -169,4 +293,4 @@ function ensureAudio(track, cookies) {
   return task;
 }
 
-module.exports = { ensureAudio, hasAudio, audioPath };
+module.exports = { ensureAudio, hasAudio, audioPath, isAllowedDirectUrl };

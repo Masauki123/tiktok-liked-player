@@ -18,6 +18,9 @@
     oauthSub: $('oauthSub'),
     oauthDisconnectBtn: $('oauthDisconnectBtn'),
     oauthSetupHint: $('oauthSetupHint'),
+    localLoginBlock: $('localLoginBlock'),
+    localLoginBtn: $('localLoginBtn'),
+    localLoginStatus: $('localLoginStatus'),
     toolWarning: $('toolWarning'),
     userChip: $('userChip'),
     syncBtn: $('syncBtn'),
@@ -98,6 +101,7 @@
   let playToken = 0;
   let prefetchTimer = null;
   let bootPollTimer = null;
+  let localLoginPollTimer = null;
   let searchTimer = null;
   let toastTimer = null;
 
@@ -359,6 +363,76 @@
     }
   }
 
+  // ---------- Lokaler Login im Browser-Fenster ----------
+
+  function localLoginActive(info) {
+    return ['starting', 'waiting', 'connecting'].includes(info?.state);
+  }
+
+  function stopLocalLoginPoll() {
+    if (localLoginPollTimer) {
+      clearTimeout(localLoginPollTimer);
+      localLoginPollTimer = null;
+    }
+  }
+
+  function renderLocalLogin(info) {
+    const data = info || {};
+    const available = data.available !== false;
+    el.localLoginBlock.hidden = !available;
+    if (!available) {
+      stopLocalLoginPoll();
+      return;
+    }
+
+    const active = localLoginActive(data);
+    el.localLoginBtn.disabled = active;
+    if (active) {
+      el.localLoginStatus.hidden = false;
+      el.localLoginStatus.className = 'oauth-setup';
+      el.localLoginStatus.textContent = data.message || 'Login-Fenster geöffnet …';
+    } else if (data.state === 'error') {
+      el.localLoginStatus.hidden = false;
+      el.localLoginStatus.className = 'form-error';
+      el.localLoginStatus.textContent = data.message || 'Login fehlgeschlagen.';
+    } else if (data.state === 'done') {
+      el.localLoginStatus.hidden = false;
+      el.localLoginStatus.className = 'oauth-setup';
+      el.localLoginStatus.textContent = data.message || 'Verbunden.';
+    } else {
+      el.localLoginStatus.hidden = true;
+      el.localLoginStatus.className = 'oauth-setup';
+      el.localLoginStatus.textContent = '';
+    }
+  }
+
+  function scheduleLocalLoginPoll(delayMs = 1800) {
+    if (localLoginPollTimer) return;
+    localLoginPollTimer = setTimeout(() => {
+      localLoginPollTimer = null;
+      void pollLocalLogin();
+    }, delayMs);
+  }
+
+  async function pollLocalLogin() {
+    let info;
+    try {
+      info = await api('/api/login/browser/status');
+    } catch (err) {
+      if (err instanceof AuthRequiredError) return;
+      showToast(err.message || 'Login-Status nicht erreichbar.', 5000);
+      el.localLoginBtn.disabled = false;
+      return;
+    }
+    renderLocalLogin(info);
+    if (localLoginActive(info)) {
+      scheduleLocalLoginPoll();
+    } else if (info.state === 'done') {
+      showToast(info.message || 'Mit TikTok verbunden.', 5000);
+      await boot();
+    }
+  }
+
   // ---------- Boot / status ----------
 
   async function boot() {
@@ -375,6 +449,9 @@
     state.username = status.username || state.username || '';
     applyToolStatus(status.tools);
     applyOAuthStatus(status.oauth || {}, Boolean(status.connected));
+    const loginInfo = { ...(status.login || {}), available: Boolean(status.loginWindowAvailable) };
+    renderLocalLogin(loginInfo);
+    if (localLoginActive(loginInfo)) scheduleLocalLoginPoll(1200);
 
     if (status.connected) {
       el.connectBtn.dataset.auto = '0';
@@ -495,6 +572,25 @@
       if (!(err instanceof AuthRequiredError)) showToast(err.message || 'Abmelden fehlgeschlagen.', 6000);
     } finally {
       el.disconnectBtn.disabled = false;
+    }
+  });
+
+  el.localLoginBtn.addEventListener('click', async () => {
+    if (el.localLoginBtn.disabled) return;
+    el.localLoginBtn.disabled = true;
+    stopLocalLoginPoll();
+    try {
+      const info = await api('/api/login/browser', { method: 'POST' });
+      renderLocalLogin(info);
+      if (localLoginActive(info)) {
+        scheduleLocalLoginPoll(1000);
+      } else if (info.state === 'error') {
+        showToast(info.message || 'Login-Fenster konnte nicht geöffnet werden.', 7000);
+      }
+    } catch (err) {
+      el.localLoginBtn.disabled = false;
+      if (err instanceof AuthRequiredError) return;
+      showToast(err.message || 'Login-Fenster konnte nicht geöffnet werden.', 7000);
     }
   });
 
